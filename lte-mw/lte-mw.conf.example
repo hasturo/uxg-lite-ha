@@ -1,0 +1,21 @@
+# LTE-Middleware. Inform-URL leer lassen fuer den Standard-Adopt:
+# die VM sucht einen Controller per Discovery (Name "unifi" und Multicast).
+# Sonst die Inform-URL des UOS-Servers eintragen, zum Beispiel
+# http://10.10.99.10:8080/inform
+#
+# Der GRE endet auf dem Cisco. Der Inform meldet cisco host als Endpunkt.
+# [gre] remote ist die Adresse des UXG in dem Netz des Cisco.
+# Leer lassen: die Middleware liest sie aus der Route auf dem Router.
+# Auf dieser Anlage ist das 192.168.3.10.
+
+[adopt]
+inform_url =
+
+[gre]
+remote =
+
+[cisco]
+host = 192.168.3.1
+port = 23
+username = se
+password =
