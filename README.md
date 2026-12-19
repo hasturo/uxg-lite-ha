@@ -55,3 +55,102 @@ sudo journalctl -u lte-mw -f
 Adopt the **U5G Backup** device on the server. `sudo lte-mw status` shows the reported endpoint, the tunnel address assigned by the server, and whether that address has been applied on the router.
 
 On the Cisco this creates `Tunnel1` with the address assigned by the server, NAT inside, and one entry each in access lists 110 and 120 for that network. A leftover lab route via `10.255.255.1` is removed if it is present.
+
+## Example setup
+
+The addresses below are an example. The Gateway Lite is already adopted on the UOS server. The config proxy reaches the UOS server and the Cisco. The Cisco SIM is inserted, the modem can register, and the APN of that SIM is already set. The proxy does not create the dialer, the NAT, or the SIM profile.
+
+```text
+Internet
+   |
+Gateway Lite WAN
+
+UOS server          192.168.1.10
+Gateway Lite LAN    192.168.1.1
+Config proxy        192.168.1.20
+Client LAN          192.168.1.0/24
+
+Gateway Lite        192.168.3.10 ---- Cisco Gi0 192.168.3.1 ---- Cellular0 ---- Internet
+```
+
+The proxy default gateway is `192.168.1.1`, so it reaches the Cisco through the Gateway Lite. Inform reports `192.168.3.1`. The GRE runs between `192.168.3.10` and `192.168.3.1`.
+
+Proxy config for this example:
+
+```text
+[adopt]
+inform_url = http://192.168.1.10:8080/inform
+
+[gre]
+remote = 192.168.3.10
+
+[cisco]
+host = 192.168.3.1
+port = 23
+username = proxy
+password =
+```
+
+On the UOS server, adopt the device **U5G Backup**. The server then creates the backup WAN and assigns the inner GRE addresses. No manual WAN and no manual GRE addresses are required.
+
+### Minimal Cisco config
+
+This is the config assumed before the proxy runs. `Tunnel1` is absent. Access lists 110 and 120 already exist, because the proxy only adds the GRE network to them. The client LAN may dial and is translated. The transfer network `192.168.3.0/24` is not interesting traffic, except DNS from the Gateway Lite. The idle timeout is 180 seconds. The Cisco does not advertise a default route to the Gateway Lite. The password is not part of this example.
+
+```text
+hostname lte-backup
+!
+username proxy privilege 15 secret <password>
+!
+chat-script lte "" "AT!CALL" TIMEOUT 60 "OK"
+!
+interface GigabitEthernet0
+ ip address 192.168.3.1 255.255.255.0
+ ip nat inside
+!
+interface Cellular0
+ ip address negotiated
+ ip nat outside
+ ip mtu 1430
+ encapsulation slip
+ ip tcp adjust-mss 1390
+ dialer in-band
+ dialer idle-timeout 180 either
+ dialer string lte
+ dialer-group 1
+!
+ip nat inside source list 110 interface Cellular0 overload
+!
+access-list 110 permit ip 192.168.1.0 0.0.0.255 any
+access-list 110 permit udp host 192.168.3.10 any eq 53
+access-list 110 permit tcp host 192.168.3.10 any eq 53
+access-list 120 permit ip 192.168.1.0 0.0.0.255 any
+access-list 120 permit udp host 192.168.3.10 any eq 53
+access-list 120 permit tcp host 192.168.3.10 any eq 53
+dialer-list 1 protocol ip list 120
+!
+ip route 0.0.0.0 0.0.0.0 Cellular0
+ip route 192.168.1.0 255.255.255.0 192.168.3.10
+!
+line vty 0 4
+ login local
+ transport input telnet ssh
+```
+
+After adoption, if the server assigns `100.127.125.128/31`, the proxy adds the tunnel and the matching ACL lines. The server chooses the actual addresses.
+
+```text
+interface Tunnel1
+ description unifi-gre
+ ip address 100.127.125.128 255.255.255.254
+ ip mtu 1400
+ ip nat inside
+ tunnel source GigabitEthernet0
+ tunnel destination 192.168.3.10
+ tunnel mode gre ip
+!
+access-list 110 remark lte-mw 100.127.125.128/31
+access-list 110 permit ip 100.127.125.128 0.0.0.1 any
+access-list 120 remark lte-mw 100.127.125.128/31
+access-list 120 permit ip 100.127.125.128 0.0.0.1 any
+```
